@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Agendador de Mensagens</title>
+    <style>
+        :root {
+            --primary: #25D366;
+            --dark: #075E54;
+            --light: #f0f2f5;
+            --danger: #dc3545;
+            --warning: #ffc107;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--light);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .container {
+            background: white;
+            width: 100%;
+            max-width: 800px;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+
+        h1 { color: var(--dark); text-align: center; }
+
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; }
+        
+        input, textarea {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            box-sizing: border-box; /* Garante que o padding não aumente a largura */
+        }
+
+        button {
+            padding: 12px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: 0.3s;
+        }
+
+        .btn-add { background-color: var(--primary); color: white; width: 100%; }
+        .btn-add:hover { background-color: var(--dark); }
+
+        .schedule-list { margin-top: 30px; }
+        
+        .card {
+            background: #fff;
+            border-left: 5px solid var(--primary);
+            padding: 15px;
+            margin-bottom: 15px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .card-info { flex: 1; min-width: 200px; }
+        .card-info h4 { margin: 0 0 5px 0; color: var(--dark); }
+        .card-info p { margin: 0; color: #555; font-size: 0.9em; }
+        .card-info .time { color: #888; font-size: 0.85em; margin-top: 5px; display: block;}
+
+        .card-actions { display: flex; gap: 10px; margin-top: 10px; }
+        
+        .btn-edit { background-color: var(--warning); color: #333; }
+        .btn-delete { background-color: var(--danger); color: white; }
+
+        /* Estado de mensagem enviada */
+        .sent { border-left-color: #aaa; opacity: 0.7; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>📅 Agendador de Mensagens</h1>
+    
+    <div id="form-section">
+        <input type="hidden" id="edit-index" value="-1">
+        
+        <div class="form-group">
+            <label>Nome do Contato:</label>
+            <input type="text" id="contactName" placeholder="Ex: Nome da pessoa">
+        </div>
+
+        <div class="form-group">
+            <label>Número (com DDD, apenas números):</label>
+            <input type="number" id="contactNumber" placeholder="Ex: 5511999999999">
+        </div>
+
+        <div class="form-group">
+            <label>Mensagem:</label>
+            <textarea id="messageBody" rows="3" placeholder="Digite sua mensagem..."></textarea>
+        </div>
+
+        <div class="form-group" style="display: flex; gap: 10px;">
+            <div style="flex: 1;">
+                <label>Data:</label>
+                <input type="date" id="scheduleDate">
+            </div>
+            <div style="flex: 1;">
+                <label>Horário:</label>
+                <input type="time" id="scheduleTime">
+            </div>
+        </div>
+
+        <button class="btn-add" onclick="saveSchedule()" id="btn-save">Agendar Mensagem</button>
+        <button class="btn-delete" onclick="clearForm()" id="btn-cancel-edit" style="display: none; width: 100%; margin-top: 10px;">Cancelar Edição</button>
+    </div>
+
+    <hr>
+
+    <h3>Agendamentos Futuros</h3>
+    <div id="list" class="schedule-list">
+        </div>
+</div>
+
+<script>
+    // Carregar dados ao iniciar
+    let schedules = JSON.parse(localStorage.getItem('wa_schedules')) || [];
+    renderList();
+
+    // Loop que verifica a cada 30 segundos se há mensagem para enviar
+    setInterval(checkSchedules, 30000);
+
+    function saveSchedule() {
+        const name = document.getElementById('contactName').value;
+        const number = document.getElementById('contactNumber').value;
+        const msg = document.getElementById('messageBody').value;
+        const date = document.getElementById('scheduleDate').value;
+        const time = document.getElementById('scheduleTime').value;
+        const editIndex = document.getElementById('edit-index').value;
+
+        if (!name || !number || !msg || !date || !time) {
+            alert("Por favor, preencha todos os campos.");
+            return;
+        }
+
+        const scheduledDateTime = new Date(`${date}T${time}`);
+        
+        const data = {
+            name,
+            number,
+            msg,
+            datetime: scheduledDateTime.toISOString(),
+            status: 'pending' // pending ou sent
+        };
+
+        if (editIndex === "-1") {
+            // Novo Agendamento
+            schedules.push(data);
+        } else {
+            // Editando existente
+            schedules[editIndex] = data;
+            document.getElementById('edit-index').value = "-1";
+            document.getElementById('btn-save').innerText = "Agendar Mensagem";
+            document.getElementById('btn-cancel-edit').style.display = "none";
+        }
+
+        updateStorage();
+        renderList();
+        clearForm();
+    }
+
+    function renderList() {
+        const listDiv = document.getElementById('list');
+        listDiv.innerHTML = '';
+
+        // Ordenar por data
+        schedules.sort((a, b) => new Date(a.datetime) - new Date(b.datetime));
+
+        schedules.forEach((item, index) => {
+            const dateObj = new Date(item.datetime);
+            const formattedDate = dateObj.toLocaleDateString('pt-BR') + ' às ' + dateObj.toLocaleTimeString('pt-BR', {hour: '2-digit', minute:'2-digit'});
+            
+            // Só mostra se não foi enviado ou se quer histórico
+            if(item.status === 'sent') return; 
+
+            const div = document.createElement('div');
+            div.className = `card ${item.status}`;
+            div.innerHTML = `
+                <div class="card-info">
+                    <h4>${item.name} (${item.number})</h4>
+                    <p>${item.msg}</p>
+                    <span class="time">📅 Programado para: ${formattedDate}</span>
+                </div>
+                <div class="card-actions">
+                    <button class="btn-edit" onclick="editItem(${index})">Editar</button>
+                    <button class="btn-delete" onclick="deleteItem(${index})">Cancelar</button>
+                </div>
+            `;
+            listDiv.appendChild(div);
+        });
+    }
+
+    function editItem(index) {
+        const item = schedules[index];
+        const dateObj = new Date(item.datetime);
+        
+        // Ajuste fuso horário simples para inputs
+        const dateStr = item.datetime.split('T')[0];
+        const timeStr = dateObj.toTimeString().substring(0,5);
+
+        document.getElementById('contactName').value = item.name;
+        document.getElementById('contactNumber').value = item.number;
+        document.getElementById('messageBody').value = item.msg;
+        document.getElementById('scheduleDate').value = dateStr;
+        document.getElementById('scheduleTime').value = timeStr;
+
+        document.getElementById('edit-index').value = index;
+        document.getElementById('btn-save').innerText = "Atualizar Agendamento";
+        document.getElementById('btn-cancel-edit').style.display = "block";
+        
+        window.scrollTo(0,0);
+    }
+
+    function deleteItem(index) {
+        if(confirm("Tem certeza que deseja cancelar este envio?")) {
+            schedules.splice(index, 1);
+            updateStorage();
+            renderList();
+        }
+    }
+
+    function clearForm() {
+        document.getElementById('contactName').value = '';
+        document.getElementById('contactNumber').value = '';
+        document.getElementById('messageBody').value = '';
+        document.getElementById('scheduleDate').value = '';
+        document.getElementById('scheduleTime').value = '';
+        document.getElementById('edit-index').value = "-1";
+        document.getElementById('btn-save').innerText = "Agendar Mensagem";
+        document.getElementById('btn-cancel-edit').style.display = "none";
+    }
+
+    function updateStorage() {
+        localStorage.setItem('wa_schedules', JSON.stringify(schedules));
+    }
+
+    function checkSchedules() {
+        const now = new Date();
+        let changed = false;
+
+        schedules.forEach((item, index) => {
+            if (item.status === 'pending') {
+                const itemTime = new Date(item.datetime);
+                // Se o horário já passou (com tolerância de 1 minuto)
+                if (now >= itemTime) {
+                    triggerWhatsApp(item);
+                    item.status = 'sent';
+                    changed = true;
+                }
+            }
+        });
+
+        if (changed) {
+            updateStorage();
+            renderList();
+        }
+    }
+
+    function triggerWhatsApp(item) {
+        // Formata link e abre nova aba
+        const text = encodeURIComponent(item.msg);
+        const url = `https://wa.me/${item.number}?text=${text}`;
+        
+        // Toca um som de alerta (opcional)
+        // const audio = new Audio('alert.mp3'); audio.play();
+
+        const win = window.open(url, '_blank');
+        if (win) {
+            win.focus();
+        } else {
+            alert(`⏰ HORA DO ENVIO!\n\nPara: ${item.name}\nMensagem: ${item.msg}\n\nClique OK para abrir o WhatsApp.`);
+            window.open(url, '_blank');
+        }
+    }
+</script>
+
+</body>
+</html>
